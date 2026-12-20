@@ -100,7 +100,7 @@ jobs:
       - name: Build the Icosa install image
         shell: bash
         run: |
-          bazel run --config=icosa --config=release \
+          bazel run --config=icosa --config=debug \
             "${{ steps.version.outputs.config }}" \
             --//install:prebuilt=local //:image -- --out out/sd
 
