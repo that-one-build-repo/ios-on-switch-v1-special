@@ -104,12 +104,16 @@ jobs:
             "${{ steps.version.outputs.config }}" \
             --//install:prebuilt=local //:image -- --out out/sd
 
+      - name: Show the card's files
+        shell: bash
+        run: find out/sd -type f -exec ls -lh {} +
+
       - name: Package the FAT-partition files
         shell: bash
         run: |
           bazel run //tools/install:package_sd -- \
-            --source out/sd \
-            --output "out/${{ steps.version.outputs.file }}" \
+            --source "$GITHUB_WORKSPACE/out/sd" \
+            --output "$GITHUB_WORKSPACE/out/${{ steps.version.outputs.file }}" \
             --image "${{ steps.version.outputs.image }}" \
             --ios-label "${{ steps.version.outputs.label }}"
 
@@ -133,3 +137,29 @@ jobs:
             out/${{ steps.version.outputs.file }}.enc.sha256
           if-no-files-found: error
           retention-days: 3
+
+      - name: Fallback - keep the raw card files if a step failed
+        if: ${{ failure() }}
+        shell: bash
+        env:
+          SD_PACKAGE_PASSWORD: ${{ secrets.SD_PACKAGE_PASSWORD }}
+        run: |
+          set +x
+          [ -d out/sd ] || exit 0
+          tar -cf - -C out/sd . | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
+            -pass env:SD_PACKAGE_PASSWORD -out out/raw-card.tar.enc
+
+      - name: Upload the fallback
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: raw-card-encrypted
+          path: out/raw-card.tar.enc
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Save the Bazel disk cache
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/bazel-save
+        with:
+          cache: sd-image
