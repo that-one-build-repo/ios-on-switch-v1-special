@@ -7,7 +7,7 @@ on:
         description: iPadOS image to build
         required: true
         type: choice
-        default: "27"
+        default: "17"
         options:
           - "27"
           - "17"
@@ -140,6 +140,29 @@ jobs:
             -pass env:SD_PACKAGE_PASSWORD
           shasum -a 256 "$PACKAGE.enc" > "$PACKAGE.enc.sha256"
 
+      - name: Copy the encrypted package to Backblaze B2 (optional)
+        continue-on-error: true
+        shell: bash
+        env:
+          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          B2_APPLICATION_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+          B2_BUCKET: ${{ secrets.B2_BUCKET }}
+          PACKAGE: out/${{ steps.version.outputs.file }}
+        run: |
+          set +x
+          if [ -z "$B2_KEY_ID" ] || [ -z "$B2_APPLICATION_KEY" ] || [ -z "$B2_BUCKET" ]; then
+            echo "Backblaze B2 secrets are not set; skipping."
+            exit 0
+          fi
+          brew install rclone
+          export RCLONE_CONFIG_B2_TYPE=b2
+          export RCLONE_CONFIG_B2_ACCOUNT="$B2_KEY_ID"
+          export RCLONE_CONFIG_B2_KEY="$B2_APPLICATION_KEY"
+          dest="b2:$B2_BUCKET/switch-ios/$GITHUB_RUN_ID"
+          rclone copyto "$PACKAGE.enc" "$dest/$(basename "$PACKAGE").enc"
+          rclone copyto "$PACKAGE.enc.sha256" "$dest/$(basename "$PACKAGE").enc.sha256"
+          echo "Uploaded to $dest"
+
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: switch-ios-v1-${{ inputs.ios_version }}-encrypted-sd-package
@@ -168,3 +191,25 @@ jobs:
           path: out/raw-card.tar.enc
           if-no-files-found: ignore
           retention-days: 3
+
+      - name: Copy the raw fallback to Backblaze B2 (optional)
+        if: ${{ failure() }}
+        continue-on-error: true
+        shell: bash
+        env:
+          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
+          B2_APPLICATION_KEY: ${{ secrets.B2_APPLICATION_KEY }}
+          B2_BUCKET: ${{ secrets.B2_BUCKET }}
+        run: |
+          set +x
+          if [ -z "$B2_KEY_ID" ] || [ -z "$B2_APPLICATION_KEY" ] || [ -z "$B2_BUCKET" ]; then
+            echo "Backblaze B2 secrets are not set; skipping."
+            exit 0
+          fi
+          [ -f out/raw-card.tar.enc ] || { echo "No fallback file to upload."; exit 0; }
+          brew install rclone
+          export RCLONE_CONFIG_B2_TYPE=b2
+          export RCLONE_CONFIG_B2_ACCOUNT="$B2_KEY_ID"
+          export RCLONE_CONFIG_B2_KEY="$B2_APPLICATION_KEY"
+          rclone copyto out/raw-card.tar.enc "b2:$B2_BUCKET/switch-ios/$GITHUB_RUN_ID/raw-card.tar.enc"
+          echo "Uploaded the fallback to b2:$B2_BUCKET/switch-ios/$GITHUB_RUN_ID/"
