@@ -17,23 +17,32 @@ jobs:
         env:
           B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
           B2_APPLICATION_KEY: ${{ secrets.B2_APPLICATION_KEY }}
-          B2_BUCKET: ${{ secrets.B2_BUCKET }}
         run: |
-          set +x
+          set -euo pipefail
           export RCLONE_CONFIG_B2_TYPE=b2
           export RCLONE_CONFIG_B2_ACCOUNT="$B2_KEY_ID"
           export RCLONE_CONFIG_B2_KEY="$B2_APPLICATION_KEY"
-          rclone copyto "b2:$B2_BUCKET/switch-ios/50963900566/ios-on-switch-v1-icosa-ipados17.7.11-sd.zip.enc" "./encrypted_package.enc"
+
+          echo "Listing files in B2 folder..."
+          rclone lsf "b2:idkidk5456543/switch-ios/50963900566/"
+
+          rclone copyto -v \
+            "b2:idkidk5456543/switch-ios/50963900566/ios-on-switch-v1-icosa-ipados17.7.11-sd.zip.enc" \
+            "./encrypted_package.enc"
+
+          ls -lh "./encrypted_package.enc"
 
       - name: Decrypt the package
         env:
           SD_PACKAGE_PASSWORD: ${{ secrets.SD_PACKAGE_PASSWORD }}
         run: |
+          set -euo pipefail
           set +x
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -salt \
             -in "./encrypted_package.enc" \
             -out "./ios-on-switch-v1-icosa-ipados17.7.11-sd.zip" \
             -pass env:SD_PACKAGE_PASSWORD
+          ls -lh "./ios-on-switch-v1-icosa-ipados17.7.11-sd.zip"
 
       - name: Upload decrypted package as artifact
         uses: actions/upload-artifact@v4
