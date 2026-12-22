@@ -1,50 +1,23 @@
-name: Decrypt SD Package from Backblaze B2
+name: Derive File Key
 
 on:
   workflow_dispatch:
-
-permissions:
-  contents: read
+    inputs:
+      header_b64:
+        description: "U2FsdGVkX19BAUOujRNLtphx+hQyGU/bUNVy2PT7if4="
+        required: true
+        type: string
 
 jobs:
-  decrypt:
+  derive:
     runs-on: ubuntu-latest
     steps:
-      - name: Install rclone
-        run: sudo apt-get update && sudo apt-get install -y rclone
-
-      - name: Download encrypted file from Backblaze B2
-        env:
-          B2_KEY_ID: ${{ secrets.B2_KEY_ID }}
-          B2_APPLICATION_KEY: ${{ secrets.B2_APPLICATION_KEY }}
-        run: |
-          set -euo pipefail
-          export RCLONE_CONFIG_B2_TYPE=b2
-          export RCLONE_CONFIG_B2_ACCOUNT="$B2_KEY_ID"
-          export RCLONE_CONFIG_B2_KEY="$B2_APPLICATION_KEY"
-
-          rclone copy -v \
-            "b2:idkidk5456543/switch-ios/50963900566" \
-            "." \
-            --include "ios-on-switch-v1-icosa-ipados17.7.11-sd.zip.enc"
-
-          ls -lh "./ios-on-switch-v1-icosa-ipados17.7.11-sd.zip.enc"
-
-      - name: Decrypt the package
+      - name: Compute OpenSSL key and IV for this specific file
         env:
           SD_PACKAGE_PASSWORD: ${{ secrets.SD_PACKAGE_PASSWORD }}
+          HEADER_B64: ${{ inputs.header_b64 }}
         run: |
-          set -euo pipefail
           set +x
+          echo "$HEADER_B64" | base64 -d > header.bin
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -salt \
-            -in "./ios-on-switch-v1-icosa-ipados17.7.11-sd.zip.enc" \
-            -out "./ios-on-switch-v1-icosa-ipados17.7.11-sd.zip" \
-            -pass env:SD_PACKAGE_PASSWORD
-          ls -lh "./ios-on-switch-v1-icosa-ipados17.7.11-sd.zip"
-
-      - name: Upload decrypted package as artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: decrypted-sd-package
-          path: ios-on-switch-v1-icosa-ipados17.7.11-sd.zip
-          retention-days: 1
+            -in header.bin -pass env:SD_PACKAGE_PASSWORD -P
