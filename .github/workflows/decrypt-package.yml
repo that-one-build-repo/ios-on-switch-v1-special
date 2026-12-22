@@ -23,14 +23,12 @@ jobs:
           export RCLONE_CONFIG_B2_ACCOUNT="$B2_KEY_ID"
           export RCLONE_CONFIG_B2_KEY="$B2_APPLICATION_KEY"
 
-          echo "Listing files in B2 folder..."
-          rclone lsf "b2:idkidk5456543/switch-ios/50963900566/"
+          rclone copy -v \
+            "b2:idkidk5456543/switch-ios/50963900566" \
+            "." \
+            --include "ios-on-switch-v1-icosa-ipados17.7.11-sd.zip.enc"
 
-          rclone copyto -v \
-            "b2:idkidk5456543/switch-ios/50963900566/ios-on-switch-v1-icosa-ipados17.7.11-sd.zip.enc" \
-            "./encrypted_package.enc"
-
-          ls -lh "./encrypted_package.enc"
+          ls -lh "./ios-on-switch-v1-icosa-ipados17.7.11-sd.zip.enc"
 
       - name: Decrypt the package
         env:
@@ -39,7 +37,7 @@ jobs:
           set -euo pipefail
           set +x
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -salt \
-            -in "./encrypted_package.enc" \
+            -in "./ios-on-switch-v1-icosa-ipados17.7.11-sd.zip.enc" \
             -out "./ios-on-switch-v1-icosa-ipados17.7.11-sd.zip" \
             -pass env:SD_PACKAGE_PASSWORD
           ls -lh "./ios-on-switch-v1-icosa-ipados17.7.11-sd.zip"
