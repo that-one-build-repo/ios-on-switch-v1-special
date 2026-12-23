@@ -603,16 +603,16 @@ void TegraPcie::pads()
     pinmux_.modify(PIN_WIFI_RST, kPinPm | kPinTristate | kPinPark | kPinInput | kPinOd, 0);
 #if SWITCH_BOARD_ICOSA
     pinmux_.modify(PIN_WIFI_RST, kPinPupd, 1u << 2);  // pulled down (Linux on the v1: 0x04)
-    // PH0, the v1's "Wi-Fi RF Disable": an output driven low, pulled down (switchroot tegra210-odin-gpio.dtsi
-    // boot-default-output-low, -odin-pinmux.dtsi wifi_en_ph0). On the OLED PH0 is the panel's IRQ: never there.
-    pinmux_.modify(PIN_WIFI_EN, outClear, 1u << 2);
-    gpio_.w32(kGpioH + kGpioMskOut, 1u << 8);
+    // Test PH0 (PIN_WIFI_EN) driven HIGH with pull-up in case it gates the Wi-Fi rail/enable on Erista:
+    pinmux_.modify(PIN_WIFI_EN, outClear, 1u << 3);
+    gpio_.w32(kGpioH + kGpioMskOut, (1u << 8) | 1u);
     gpio_.w32(kGpioH + kGpioMskOe, (1u << 8) | 1u);
     gpio_.w32(kGpioH + kGpioMskCnf, (1u << 8) | 1u);
     (void)gpio_.r32(kGpioH + kGpioMskOut);
 #endif
     (void)pinmux_.r32(PIN_WIFI_RST);
 }
+
 
 // The chip from cold, with PERST# asserted (AFI_PEX1_CTRL.RST is 0 out of reset): WL_REG_ON low 10 ms, high, then
 // PCIe T_PVPERL (power stable 100 ms before PERST# lifts). Replaces brcmfmac's ChipCommon watchdog reset: the chip
