@@ -999,6 +999,26 @@ StepStatus TegraPcie::step(Endpoint &ep, char *why, size_t whyLength, uint32_t &
                 return StepStatus::kFailed;
             }
             pads();
+#if SWITCH_BOARD_ICOSA
+            // On Erista (T210), bring up UPHY, AFI, and REFCLK (with PERST# still held LOW) BEFORE
+            // pulsing WL_REG_ON, so the BCM4356 receives a locked 100 MHz REFCLK as soon as it wakes.
+            pcieStep(2);
+            if (!uphy(why, whyLength))
+                return StepStatus::kFailed;
+            pcieStep(3);
+            controller();
+            pcieStep(4);
+            portEnableBegin();
+            if (mode_ == kModeBringUp) {
+                moduleResetLow();
+                phase_ = kPhaseModResetLow;
+                waitMs = 20;
+                return StepStatus::kWaitMs;
+            }
+            phase_ = kPhasePortEnableRst;
+            waitMs = 20;
+            return StepStatus::kWaitMs;
+#else
             if (mode_ == kModeBringUp) {
                 moduleResetLow();
                 phase_ = kPhaseModResetLow;
@@ -1015,15 +1035,15 @@ StepStatus TegraPcie::step(Endpoint &ep, char *why, size_t whyLength, uint32_t &
             phase_ = kPhasePortEnableRst;
             waitMs = 2;
             return StepStatus::kWaitMs;
+#endif
         }
         case kPhaseModResetLow:
             moduleResetHigh();
             phase_ = kPhaseModResetHigh;
 #if SWITCH_BOARD_ICOSA
-            // switchroot Linux raises WL_REG_ON at boot (a gpio-hog), seconds before PCIe probes. Given 100 ms from a
-            // cold power-on, the v1's BCM4356 trained the link but never answered its first configuration read; it
-            // only came up on a warm boot that followed one that had powered it (2 December).
-            waitMs = 1000;
+            // REFCLK is already running and PERST# is still LOW; give BCM4356 500 ms to stabilize
+            // before releasing PERST# in kPhasePortEnableRst.
+            waitMs = 500;
 #else
             waitMs = 100;
 #endif
@@ -1035,6 +1055,13 @@ StepStatus TegraPcie::step(Endpoint &ep, char *why, size_t whyLength, uint32_t &
                 waitMs = 20;
                 return StepStatus::kWaitMs;
             }
+#if SWITCH_BOARD_ICOSA
+            // UPHY, controller, and portEnableBegin already ran in kPhaseRailWait; proceed straight
+            // to releasing PERST# now that WL_REG_ON and REFCLK have settled together.
+            phase_ = kPhasePortEnableRst;
+            waitMs = 2;
+            return StepStatus::kWaitMs;
+#else
             pcieStep(2);
             if (!uphy(why, whyLength))
                 return StepStatus::kFailed;
@@ -1045,6 +1072,7 @@ StepStatus TegraPcie::step(Endpoint &ep, char *why, size_t whyLength, uint32_t &
             phase_ = kPhasePortEnableRst;
             waitMs = 2;
             return StepStatus::kWaitMs;
+#endif
         case kPhasePortEnableRst:
             pcieStep(5);
             portEnableFinish();
