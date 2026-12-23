@@ -655,10 +655,18 @@ void TegraPcie::controller()
     pcie_.w32(kAfi + AFI_PCIE_CONFIG, config);
     pcie_.modify(kAfi + AFI_FUSE, kAfiFuseGen2Disable, 0);
     pcie_.modify(kAfi + AFI_CONFIGURATION, 0, kAfiEnFpci | kAfiClkenOverride);
+#if SWITCH_BOARD_ICOSA
+    // Mask FPCI target errors (CRS/UR/CA) on T210 so config reads return 0xFFFFFFFF instead of raising an AXI SError:
+    pcie_.w32(kAfi + AFI_AFI_INTR_ENABLE, 0);
+    pcie_.w32(kAfi + AFI_SM_INTR_ENABLE, 0);
+    pcie_.w32(kAfi + AFI_INTR_MASK, 0);
+    pcie_.w32(kAfi + AFI_FPCI_ERROR_MASKS, 0xFFFFFFFF);
+#else
     pcie_.w32(kAfi + AFI_AFI_INTR_ENABLE, kAfiIntrErrors);
     pcie_.w32(kAfi + AFI_SM_INTR_ENABLE, 0xFFFFFFFF);
     pcie_.w32(kAfi + AFI_INTR_MASK, kAfiIntrMaskInt);
     pcie_.w32(kAfi + AFI_FPCI_ERROR_MASKS, 0);
+#endif
     // Window 0: one configuration page, retargeted per access (selectConfigPage). 1: no I/O. 2/3: the endpoint's
     // memory. 4/5 and MSI unused until msiEnable.
     const uint32_t windows[6][3] = {
@@ -684,6 +692,7 @@ void TegraPcie::controller()
     (void)car_.r32(RST_DEV_U);
 #endif
 }
+
 
 void TegraPcie::portEnableBegin()
 {
@@ -1112,7 +1121,7 @@ StepStatus TegraPcie::step(Endpoint &ep, char *why, size_t whyLength, uint32_t &
 #if SWITCH_BOARD_ICOSA
                 // PCIe base spec 6.6.1: no configuration request until 100 ms after the link trains.
                 phase_ = kPhaseLinkSettle;
-                waitMs = 15000;
+                waitMs = 120;
                 return StepStatus::kWaitMs;
 #else
                 phase_ = kPhaseLinkSettle;
