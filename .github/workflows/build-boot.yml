@@ -1,0 +1,63 @@
+name: Build Icosa Boot Files Only (Fast)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  build-boot:
+    runs-on: depot-macos-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Free disk space
+        shell: bash
+        run: |
+          set -euo pipefail
+          build="$(sed -n 's/^    "build": "\(.*\)",$/\1/p' bazel/host/xcode.bzl)"
+          keep=""
+          for app in /Applications/Xcode*.app; do
+            if [ "$( /usr/libexec/PlistBuddy -c 'Print :ProductBuildVersion' "$app/Contents/version.plist" 2>/dev/null || true )" = "$build" ]; then
+              keep="$(cd "$app" && pwd -P)"
+              break
+            fi
+          done
+          for app in /Applications/Xcode*.app; do
+            if [ "$(cd "$app" && pwd -P)" != "$keep" ]; then
+              sudo rm -rf "$app"
+            fi
+          done
+          sudo xcode-select -s "$keep/Contents/Developer"
+          xcrun simctl runtime delete all >/dev/null 2>&1 || true
+
+      - uses: ./.github/actions/bazel
+        with:
+          cache: sd-image
+          buildbuddy-api-key: ${{ secrets.BUILDBUDDY_API_KEY }}
+          upload: true
+
+      - name: Build only the Icosa boot/kernel artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          bazel build --config=icosa --config=debug --config=ios17 //:boot
+          mkdir -p out/boot_only
+          cp -RL bazel-bin/boot/* out/boot_only/ 2>/dev/null || true
+          find bazel-bin -maxdepth 3 \( -name "*.bin" -o -name "*.img" -o -name "*.dtb" -o -name "*kernel*" -o -name "*boot*" \) -exec cp -L {} out/boot_only/ \; 2>/dev/null || true
+          ls -lh out/boot_only/
+
+      - name: Save Bazel cache
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/bazel-save
+        with:
+          cache: sd-image
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: icosa-boot-test
+          path: out/boot_only/
+          retention-days: 1
