@@ -1131,11 +1131,11 @@ StepStatus TegraPcie::step(Endpoint &ep, char *why, size_t whyLength, uint32_t &
             }
             break;
         case kPhaseLinkSettle: {
-#if SWITCH_BOARD_ICOSA
+//#if SWITCH_BOARD_ICOSA
             // L4T tegra_pcie_port_disable for the empty port 0 before enumeration (Linux on the v1: PCIE_CONFIG
             // 0x00103023 with Wi-Fi up).
-            pcie_.modify(kAfi + AFI_PCIE_CONFIG, 0, kAfiCfgPort0);
-#endif
+            //pcie_.modify(kAfi + AFI_PCIE_CONFIG, 0, kAfiCfgPort0);
+//#endif
             if (mode_ == kModeRestart)
                 cfgPage_ = ~0u;
             phase_ = kPhaseIdle;
