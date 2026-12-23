@@ -1112,7 +1112,7 @@ StepStatus TegraPcie::step(Endpoint &ep, char *why, size_t whyLength, uint32_t &
 #if SWITCH_BOARD_ICOSA
                 // PCIe base spec 6.6.1: no configuration request until 100 ms after the link trains.
                 phase_ = kPhaseLinkSettle;
-                waitMs = 120;
+                waitMs = 15000;
                 return StepStatus::kWaitMs;
 #else
                 phase_ = kPhaseLinkSettle;
