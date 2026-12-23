@@ -593,19 +593,15 @@ void TegraPcie::pads()
 {
     const uint32_t outClear = kPinPm | kPinPupd | kPinTristate | kPinPark | kPinInput | kPinOd | kPinIoHv;
     pinmux_.modify(PIN_PEX_L1_RST, outClear, 0);
-#if SWITCH_BOARD_ICOSA
-    // As switchroot Linux leaves it on the v1 (pinmux 0x3048 = 0x50): a tristated input.
-    pinmux_.modify(PIN_PEX_L1_CLKREQ, outClear, kPinTristate | kPinInput);
-#else
-    pinmux_.modify(PIN_PEX_L1_CLKREQ, outClear, kPinInput);  // bi-directional
-#endif
+    // Keep CLKREQ# bi-directional (not tristated) on both OLED and Erista so BCM4356 can assert it:
+    pinmux_.modify(PIN_PEX_L1_CLKREQ, outClear, kPinInput);
     pinmux_.modify(PIN_PEX_WAKE, kPinPm | kPinPupd | kPinPark | kPinOd | kPinIoHv, kPinTristate | kPinInput);
     pinmux_.modify(PIN_WIFI_RST, kPinPm | kPinTristate | kPinPark | kPinInput | kPinOd, 0);
 #if SWITCH_BOARD_ICOSA
     pinmux_.modify(PIN_WIFI_RST, kPinPupd, 1u << 2);  // pulled down (Linux on the v1: 0x04)
-    // Test PH0 (PIN_WIFI_EN) driven HIGH with pull-up in case it gates the Wi-Fi rail/enable on Erista:
-    pinmux_.modify(PIN_WIFI_EN, outClear, 1u << 3);
-    gpio_.w32(kGpioH + kGpioMskOut, (1u << 8) | 1u);
+    // PH0, the v1's "Wi-Fi RF Disable": driven LOW with pull-down as switchroot Linux configures it:
+    pinmux_.modify(PIN_WIFI_EN, outClear, 1u << 2);
+    gpio_.w32(kGpioH + kGpioMskOut, 1u << 8);
     gpio_.w32(kGpioH + kGpioMskOe, (1u << 8) | 1u);
     gpio_.w32(kGpioH + kGpioMskCnf, (1u << 8) | 1u);
     (void)gpio_.r32(kGpioH + kGpioMskOut);
@@ -692,14 +688,11 @@ void TegraPcie::controller()
 void TegraPcie::portEnableBegin()
 {
 #if SWITCH_BOARD_ICOSA
-    // Both ports get REFCLK, the override and a PERST# pulse, CLKREQ_EN off: L4T tegra_pcie_port_enable, and what
-    // switchroot Linux reads on the v1 (AFI_PEX0/1_CTRL 0x19).
     pcie_.modify(kAfi + AFI_PEX0_CTRL, kPexClkreqEn, kPexRefclkEn | kPexOverrideEn);
     pcie_.modify(kAfi + AFI_PEX0_CTRL, kPexRst, 0);
-    pcie_.modify(kAfi + AFI_PEX1_CTRL, kPexClkreqEn, kPexRefclkEn | kPexOverrideEn);
-#else
-    pcie_.modify(kAfi + AFI_PEX1_CTRL, 0, kPexRefclkEn | kPexClkreqEn | kPexOverrideEn);
 #endif
+    // Enable CLKREQ# on Port 1 alongside REFCLK and OVERRIDE_EN:
+    pcie_.modify(kAfi + AFI_PEX1_CTRL, 0, kPexRefclkEn | kPexClkreqEn | kPexOverrideEn);
     pcie_.modify(kAfi + AFI_PEX1_CTRL, kPexRst, 0);
 }
 
@@ -830,9 +823,17 @@ bool TegraPcie::enumerate(Endpoint &ep, char *why, size_t whyLength)
         panic("SwitchWLAN: switch-wlan-dump done (registers before the first configuration read are in the log above)");
     }
 #endif
-    const uint32_t id = epConfigRead(CFG_ID);
+    // Enable PCIe CRS Software Visibility (Root Control bit 4 at offset 0x9C) and poll until BCM4356 is ready:
+    rpModify(0x9C, 0, 1u << 4);
+    uint32_t id = 0xFFFFFFFF;
+    for (int attempt = 0; attempt < 200; ++attempt) {
+        id = epConfigRead(CFG_ID);
+        if ((id & 0xFFFF) != 0x0001 && id != 0 && id != 0xFFFFFFFF)
+            break;
+        IODelay(10000);
+    }
     pcieMark(SWITCH_MARK_PCIE_ENUM + 3);  // it answered
-    if (id == 0 || id == 0xFFFFFFFF) {
+    if ((id & 0xFFFF) == 0x0001 || id == 0 || id == 0xFFFFFFFF) {
         snprintf(why, whyLength, "no endpoint behind port 1 (config id %08x, AFI code %u at %08x)", id,
                  pcie_.r32(kAfi + AFI_INTR_CODE) & 0x1F, pcie_.r32(kAfi + AFI_INTR_SIGNATURE));
         return false;
